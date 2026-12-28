@@ -86,10 +86,11 @@ static void convolution_transform_kernel_fp16s(const Mat& weight_data, Mat& weig
     if (opt.use_fp16_arithmetic && opt.use_winograd_convolution && prefer_winograd && kernel_w == 3 && kernel_h == 3 && dilation_w == 1 && dilation_h == 1 && stride_w == 1 && stride_h == 1)
     {
         // dynamic shape
-        if (opt.use_winograd63_convolution && (num_input <= 128 && num_output <= 128))
-            conv3x3s1_winograd63_transform_kernel_fp16sa(weight_data, weight_winograd63_data, num_input, num_output, opt);
-        else if (opt.use_winograd43_convolution && (num_input >= 16 && num_output >= 16))
+        // winograd63 input transform amplifies up to 225x and overflows fp16 easily, use it only when nothing else is allowed
+        if (opt.use_winograd43_convolution)
             conv3x3s1_winograd43_transform_kernel_fp16sa(weight_data, weight_winograd43_data, num_input, num_output, opt);
+        else if (opt.use_winograd63_convolution && !opt.use_winograd23_convolution && (num_input <= 128 && num_output <= 128))
+            conv3x3s1_winograd63_transform_kernel_fp16sa(weight_data, weight_winograd63_data, num_input, num_output, opt);
         else
             conv3x3s1_winograd23_transform_kernel_fp16sa(weight_data, weight_winograd23_data, num_input, num_output, opt);
 

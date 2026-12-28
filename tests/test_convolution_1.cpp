@@ -159,6 +159,52 @@ static int test_convolution_cpu_tuning()
 
     return 0;
 }
+
+static int test_convolution_winograd_fp16_overflow(int c, int outch)
+{
+    // winograd input transform amplifies the input, intermediate values shall stay within fp16 range
+    const int w = 28;
+    const int h = 28;
+    ncnn::Mat a = RandomMat(w, h, c);
+    for (int q = 0; q < c; q++)
+    {
+        float* ptr = a.channel(q);
+        for (int i = 0; i < w * h; i++)
+        {
+            ptr[i] = ptr[i] > 0.f ? 1000.f : -1000.f;
+        }
+    }
+
+    ncnn::ParamDict pd;
+    pd.set(0, outch);
+    pd.set(1, 3);
+    pd.set(4, 1);
+    pd.set(6, outch * c * 9);
+
+    // every output channel copies one input channel
+    std::vector<ncnn::Mat> weights(1);
+    weights[0].create(outch * c * 9);
+    weights[0].fill(0.f);
+    for (int p = 0; p < outch; p++)
+    {
+        weights[0][(p * c + p % c) * 9 + 4] = 1.f;
+    }
+
+    ncnn::Option opt;
+    opt.num_threads = 1;
+    opt.use_packing_layout = true;
+    opt.use_fp16_packed = true;
+    opt.use_fp16_storage = true;
+    opt.use_fp16_arithmetic = true;
+
+    int ret = test_layer_opt("Convolution", pd, weights, opt, a, 0.001f, TEST_LAYER_DISABLE_GPU_TESTING);
+    if (ret != 0)
+    {
+        fprintf(stderr, "test_convolution_winograd_fp16_overflow failed c=%d outch=%d\n", c, outch);
+    }
+
+    return ret;
+}
 #endif // __aarch64__
 
 static int test_convolution_generic_geometry(int k, int d, int s, int p)
@@ -247,6 +293,9 @@ int main()
            || test_convolution_0()
 #if __aarch64__
            || test_convolution_cpu_tuning()
+           || test_convolution_winograd_fp16_overflow(16, 16)
+           || test_convolution_winograd_fp16_overflow(32, 128)
+           || test_convolution_winograd_fp16_overflow(3, 16)
 #endif // __aarch64__
            || test_convolution_direct_geometry()
            || test_convolution_sgemm_split_k(9)
